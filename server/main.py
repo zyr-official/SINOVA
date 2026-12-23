@@ -102,10 +102,10 @@ MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 def parse_telegram_post(url: str):
     value = url.strip()
-    match = re.fullmatch(r"https?://(?:www\\.)?t\\.me/(?:s/)?([A-Za-z0-9_]+)/([0-9]+)/?", value)
+    match = re.fullmatch(r"https?://(?:www\.)?t\.me/(?:s/)?([A-Za-z0-9_]+)/([0-9]+)/?", value)
     if match:
         return match.group(1), int(match.group(2))
-    match = re.fullmatch(r"https?://(?:www\\.)?t\\.me/c/([0-9]+)/([0-9]+)/?", value)
+    match = re.fullmatch(r"https?://(?:www\.)?t\.me/c/([0-9]+)/([0-9]+)/?", value)
     if match:
         return int(match.group(1)), int(match.group(2))
     raise HTTPException(422, "لینک پست تلگرام معتبر نیست")
@@ -151,7 +151,7 @@ async def import_telegram_video(payload: dict, _=Depends(require_admin)):
 
 @app.get("/media/{filename}")
 def stream_imported_media(filename: str):
-    if not re.fullmatch(r"[a-f0-9]{32}\\.mp4", filename):
+    if not re.fullmatch(r"[a-f0-9]{32}\.mp4", filename):
         raise HTTPException(404, "فایل پیدا نشد")
     path = MEDIA_DIR / filename
     if not path.is_file():
