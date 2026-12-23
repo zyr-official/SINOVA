@@ -1,34 +1,63 @@
 # SINOVA
 
-A custom Android movie & series discovery/streaming app starter built with Kotlin and Jetpack Compose.
+Custom Android movie & series app with a VPS-hosted catalogue API and a private web admin.
 
-## Current status
-This repository contains the first Android app foundation and a dark blue / violet SINOVA interface. The catalogue currently uses sample metadata only. Real films, episodes, artwork, subtitles, dubbing and playback sources must be supplied with the appropriate distribution and streaming rights.
+## Repository status
 
-## Tech stack
-- Kotlin
-- Android Gradle Plugin
-- Jetpack Compose + Material 3
-- Material icons
+- Android client: Kotlin + Jetpack Compose starter UI.
+- Backend: FastAPI + SQLite API in `server/`.
+- Admin: private web dashboard at `/admin`.
+- Deployment: Docker Compose + Caddy (automatic HTTPS).
+- Video playback: Android Media3/ExoPlayer is the intended playback engine. HLS support is documented by Android: https://developer.android.com/media/media3/exoplayer/hls
 
-## Open in Android Studio
-1. Open this repository as a project.
-2. Allow Gradle sync to finish.
-3. Run the `app` configuration on an emulator or Android device.
+The catalogue is initially empty. Only publish media for which you have the required distribution and streaming rights. TMDB-style metadata or posters do not grant video streaming rights.
 
-To build a debug APK:
-```bash
-./gradlew assembleDebug
-``
-The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+## VPS deployment
 
-## Planned modules
-- Home catalogue and search
-- Genre filters
-- Title details
-- Seasons and episodes
-- Player with audio/subtitle selection
-- Favorites and watch history
-- Admin/content API integration
+Requirements: Ubuntu 22.04/24.04, Docker Engine + Compose plugin, a domain/subdomain whose DNS A record points to the VPS IPv4 address, and ports 80/443 open.
 
-Content delivery and account/admin services will be added in later iterations.
+1. Clone the repository on the VPS:
+   ```bash
+   git clone https://github.com/zyr-official/SINOVA.git
+   cd SINOVA
+   ```
+2. Create secrets and environment configuration:
+   ```bash
+   cp .env.example .env
+   openssl rand -hex 32
+   ```
+   Put the generated value in `SINOVA_TOKEN_SECRET`. Set a unique admin password of at least 14 characters in `SINOVA_ADMIN_PASSWORD`. Set `SINOVA_DOMAIN` to your API/admin subdomain and `ACME_EMAIL` to your email. Never commit `.env`.
+3. Start the services:
+   ```bash
+   docker compose up -d --build
+   docker compose logs -f
+   ```
+4. Check health: `https://YOUR_DOMAIN/health`
+5. Open the private admin dashboard: `https://YOUR_DOMAIN/admin`
+
+The API container stores SQLite at `/data/sinova.db` in a persistent Docker volume. Back up this volume regularly. Do not store large movie files on a small VPS; use licensed object storage/CDN delivery for video and use the VPS for metadata and administration.
+
+## API
+
+- `GET /health`
+- `GET /api/titles?q=&genre=&kind=`
+- `GET /api/titles/{id}`
+- `POST /api/admin/login` — returns a 12-hour bearer token.
+- `GET /api/admin/titles`
+- `POST /api/admin/titles`
+- `PUT /api/admin/titles/{id}`
+- `DELETE /api/admin/titles/{id}`
+- `POST /api/admin/titles/{id}/episodes`
+
+Admin endpoints require `Authorization: Bearer <token>`. Use HTTPS in production. Change all example secrets before deployment.
+
+## Important next steps
+
+1. Deploy this backend to the VPS and point DNS to it.
+2. Connect the Android app to the API base URL.
+3. Add a licensed HLS stream and validate playback, audio tracks and subtitles.
+4. Add account management, signed playback URLs, rate limiting, backups and monitoring before public launch.
+
+## Android build
+
+Open this repository in Android Studio and run the `app` configuration, or use the GitHub Actions workflow to build a debug APK. The APK is not considered release-ready until the workflow passes and it is tested on real devices.
