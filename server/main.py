@@ -1,5 +1,6 @@
 import os, sqlite3, secrets, hashlib, hmac, json, base64, time
 from pathlib import Path
+from contextlib import contextmanager
 from typing import Optional
 from fastapi import FastAPI, HTTPException, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,11 +19,17 @@ if len(TOKEN_SECRET) < 32:
 app = FastAPI(title="SINOVA API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=os.getenv("SINOVA_CORS_ORIGINS", "*").split(","), allow_methods=["GET","POST","PUT","DELETE"], allow_headers=["Authorization","Content-Type"])
 
+@contextmanager
 def db():
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
-    return conn
+    conn.execute("PRAGMA foreign_keys=ON")
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
 
 def init_db():
     with db() as c:
@@ -36,7 +43,6 @@ def init_db():
           id INTEGER PRIMARY KEY AUTOINCREMENT, title_id INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
           season INTEGER NOT NULL, episode INTEGER NOT NULL, name TEXT NOT NULL,
           stream_url TEXT NOT NULL DEFAULT '', UNIQUE(title_id,season,episode))""")
-        c.execute("PRAGMA foreign_keys=ON")
 
 init_db()
 
