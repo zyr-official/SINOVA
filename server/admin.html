@@ -40,18 +40,31 @@ main{max-width:1180px;margin:auto;padding:28px 20px 70px}.welcome{display:flex;a
    <div><label>ژانر</label><input id="genre" placeholder="اکشن، درام"></div>
    <div><label>لینک پوستر</label><input id="poster" type="url" placeholder="https://..."></div>
    <div class="wide"><label>خلاصه داستان</label><textarea id="synopsis" rows="3"></textarea></div>
-   <div class="wide" id="movieStream"><label>آدرس پخش فیلم (محتوای دارای مجوز، ترجیحاً HLS)</label><input id="stream" type="url" placeholder="https://.../master.m3u8"></div>
+   <div class="wide" id="movieStream"><label>آدرس پخش فیلم</label><input id="stream" type="url" placeholder="لینک فایل ویدیویی یا HLS"><label>یا فایل ویدیو را مستقیم آپلود کن (MP4/WebM/MOV، حداکثر ۵ گیگابایت)</label><input id="movieFile" type="file" accept="video/mp4,video/webm,video/quicktime"><button class="secondary" type="button" onclick="uploadSelected('movieFile','stream','movieUploadMsg')">آپلود به فضای ویدیویی</button><p id="movieUploadMsg" class="muted"></p></div>
    <div class="wide"><label><input id="published" type="checkbox" style="width:auto;vertical-align:middle"> انتشار در اپلیکیشن</label></div>
   </div>
   <div class="detail-actions"><button onclick="saveTitle()">ذخیره تغییرات</button><button id="deleteBtn" class="danger hidden" onclick="removeCurrent()">حذف عنوان</button></div><p id="formMsg" class="muted"></p>
-  <div id="episodeBox" class="episode-box hidden"><h3>قسمت‌های سریال</h3><p class="notice">قسمت‌ها را از همین صفحه به سریال اضافه کن. شماره فصل و قسمت باید یکتا باشد.</p><div class="detail-grid"><div><label>فصل</label><input id="season" type="number" min="1" value="1"></div><div><label>شماره قسمت</label><input id="episode" type="number" min="1" value="1"></div><div class="wide"><label>نام قسمت</label><input id="episodeName" placeholder="قسمت اول"></div><div class="wide"><label>آدرس پخش قسمت</label><input id="episodeStream" type="url" placeholder="https://.../episode-01.m3u8"></div></div><button style="margin-top:12px" onclick="saveEpisode()">＋ ثبت قسمت</button><p id="episodeMsg" class="muted"></p></div>
-  <p class="notice">پوستر و اطلاعات معرفی، مجوز پخش ایجاد نمی‌کنند. فقط لینک محتوایی را ثبت کن که حق انتشار و پخش آن را داری.</p>
+  <div id="episodeBox" class="episode-box hidden"><h3>قسمت‌های سریال</h3><p class="notice">قسمت‌ها را از همین صفحه به سریال اضافه کن. شماره فصل و قسمت باید یکتا باشد.</p><div class="detail-grid"><div><label>فصل</label><input id="season" type="number" min="1" value="1"></div><div><label>شماره قسمت</label><input id="episode" type="number" min="1" value="1"></div><div class="wide"><label>نام قسمت</label><input id="episodeName" placeholder="قسمت اول"></div><div class="wide"><label>آدرس پخش قسمت</label><input id="episodeStream" type="url" placeholder="لینک فایل ویدیویی یا HLS"><label>یا فایل قسمت را آپلود کن</label><input id="episodeFile" type="file" accept="video/mp4,video/webm,video/quicktime"><button class="secondary" type="button" onclick="uploadSelected('episodeFile','episodeStream','episodeUploadMsg')">آپلود قسمت</button><p id="episodeUploadMsg" class="muted"></p></div></div><button style="margin-top:12px" onclick="saveEpisode()">＋ ثبت قسمت</button><p id="episodeMsg" class="muted"></p></div>
+  <p class="notice">فایل ویدیو مستقیماً از مرورگر به فضای ذخیره‌سازی R2 می‌رود و از VPS عبور نمی‌کند. پوستر و اطلاعات معرفی، مجوز پخش ایجاد نمی‌کنند. فقط لینک محتوایی را ثبت کن که حق انتشار و پخش آن را داری.</p>
  </div>
 </div>
 <script>
 let token="",items=[],filter="all",currentId=null;
 const $=id=>document.getElementById(id);
 async function api(path,opts={}){opts.headers={...(opts.headers||{}),...(token?{Authorization:"Bearer "+token}:{})};if(opts.body)opts.headers["Content-Type"]="application/json";const r=await fetch(path,opts);const d=await r.json().catch(()=>({detail:"پاسخ نامعتبر"}));if(!r.ok)throw Error(d.detail||"خطا");return d}
+
+async function uploadSelected(fileId,urlId,msgId){
+ const file=$(fileId).files[0];if(!file){$(msgId).textContent="ابتدا فایل را انتخاب کن";return}
+ if(file.size>5*1024*1024*1024){$(msgId).textContent="حجم فایل باید کمتر از ۵ گیگابایت باشد";return}
+ $(msgId).textContent="در حال آماده‌سازی آپلود...";
+ try{
+  const signed=await api("/api/admin/uploads/presign",{method:"POST",body:JSON.stringify({filename:file.name,content_type:file.type})});
+  $(msgId).textContent="در حال آپلود مستقیم فایل...";
+  const response=await fetch(signed.upload_url,{method:"PUT",headers:{"Content-Type":file.type},body:file});
+  if(!response.ok)throw Error("آپلود انجام نشد؛ تنظیمات CORS و فضای R2 را بررسی کن");
+  $(urlId).value=signed.public_url;$(msgId).textContent="آپلود کامل شد ✓ لینک پخش در کادر قرار گرفت.";
+ }catch(e){$(msgId).textContent=e.message}
+}
 async function signin(){try{const d=await api("/api/admin/login",{method:"POST",body:JSON.stringify({username:$("user").value,password:$("pass").value})});token=d.access_token;$("login").classList.add("hidden");$("app").classList.remove("hidden");await loadTitles()}catch(e){$("loginMsg").textContent=e.message}}
 function logout(){token="";items=[];$("app").classList.add("hidden");$("detail").classList.add("hidden");$("login").classList.remove("hidden");$("pass").value=""}
 async function loadTitles(){try{items=await api("/api/admin/titles");render()}catch(e){if(e.message.includes("نشست"))logout();else alert(e.message)}}
