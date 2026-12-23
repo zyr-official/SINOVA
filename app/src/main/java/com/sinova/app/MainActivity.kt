@@ -104,6 +104,8 @@ private suspend fun loadDetail(id: Int): Film = withContext(Dispatchers.IO) {
 
 @Composable
 private fun SinovaApp() {
+    val appContext = LocalContext.current
+    val favoritesPrefs = remember { appContext.getSharedPreferences("sinova_preferences", android.content.Context.MODE_PRIVATE) }
     var films by remember { mutableStateOf<List<Film>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -111,7 +113,7 @@ private fun SinovaApp() {
     var genre by remember { mutableStateOf("همه") }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<Film?>(null) }
-    var favorites by remember { mutableStateOf(setOf<Int>()) }
+    var favorites by remember { mutableStateOf(favoritesPrefs.getStringSet("favorites", emptySet())?.mapNotNull { it.toIntOrNull() }?.toSet() ?: emptySet()) }
     var playing by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val scope = rememberCoroutineScope()
@@ -123,6 +125,7 @@ private fun SinovaApp() {
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(favorites) { favoritesPrefs.edit().putStringSet("favorites", favorites.map { it.toString() }.toSet()).apply() }
 
     MaterialTheme(colorScheme = darkColorScheme(background = Night, surface = Panel, primary = Blue, secondary = Violet)) {
         Surface(Modifier.fillMaxSize(), color = Night) {
