@@ -124,7 +124,7 @@ def title_detail(title_id: int):
         row=c.execute("SELECT * FROM titles WHERE id=? AND published=1",(title_id,)).fetchone()
         if not row: raise HTTPException(404,"عنوان پیدا نشد")
         result=title_dict(row)
-        result["episodes"]=[dict(e) for e in c.execute("SELECT id,season,episode,name FROM episodes WHERE title_id=? ORDER BY season,episode",(title_id,)).fetchall()]
+        result["episodes"]=[dict(e) for e in c.execute("SELECT id,season,episode,name,stream_url FROM episodes WHERE title_id=? ORDER BY season,episode",(title_id,)).fetchall()]
         return result
 
 @app.get("/api/admin/titles")
