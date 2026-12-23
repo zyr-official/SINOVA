@@ -30,12 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -237,7 +239,9 @@ private fun FilmCard(film: Film, saved: Boolean, onSave: () -> Unit, onClick: ()
     Column(modifier.clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().height(165.dp).clip(RoundedCornerShape(18.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF173B66), Color(0xFF6D4ACB)))), contentAlignment = Alignment.Center) {
-            Text(film.title.take(2).uppercase(), color = Color.White.copy(alpha = .85f), fontSize = 42.sp, fontWeight = FontWeight.Black)
+            if (film.posterUrl.isNotBlank()) AsyncImage(model = film.posterUrl, contentDescription = film.title,
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Text(film.title.take(2).uppercase(), color = Color.White.copy(alpha = .85f), fontSize = 42.sp, fontWeight = FontWeight.Black)
             IconButton(onClick = onSave, modifier = Modifier.align(Alignment.TopEnd)) {
                 Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null, tint = Color.White)
             }
@@ -290,7 +294,9 @@ private fun DetailScreen(
         Text("‹  بازگشت", Modifier.clickable(onClick = onBack).padding(vertical = 10.dp), color = Blue)
         Box(Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(24.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF17436C), Color(0xFF31245F), Panel))), contentAlignment = Alignment.Center) {
-            Text(detail.title.take(2).uppercase(), color = Color.White, fontSize = 68.sp, fontWeight = FontWeight.Black)
+            if (detail.posterUrl.isNotBlank()) AsyncImage(model = detail.posterUrl, contentDescription = detail.title,
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Text(detail.title.take(2).uppercase(), color = Color.White, fontSize = 68.sp, fontWeight = FontWeight.Black)
         }
         Spacer(Modifier.height(18.dp))
         Text(detail.title, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
