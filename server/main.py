@@ -127,7 +127,13 @@ async def download_telegram_post(url: str):
         message = await client.get_messages(entity, ids=message_id)
         if not message or not message.media:
             raise HTTPException(404, "در این پست فایل ویدیویی پیدا نشد")
-        filename = f"{uuid.uuid4().hex}.mp4"
+        mime_type = getattr(message.file, "mime_type", "") if message.file else ""
+        if not mime_type.startswith("video/"):
+            raise HTTPException(415, "این پست شامل فایل ویدیویی نیست")
+        extension = (getattr(message.file, "ext", None) or ".mp4").lower()
+        if extension not in (".mp4", ".mkv", ".webm", ".mov"):
+            extension = ".mp4"
+        filename = f"{uuid.uuid4().hex}{extension}"
         target = MEDIA_DIR / filename
         saved = await client.download_media(message, file=str(target))
         if not saved or not target.exists() or target.stat().st_size == 0:
@@ -147,7 +153,8 @@ async def import_telegram_video(payload: dict, _=Depends(require_admin)):
     if not url:
         raise HTTPException(422, "لینک پست تلگرام را وارد کن")
     filename = await download_telegram_post(url)
-    return {"ok": True, "stream_url": f"/media/{filename}", "message": "ویدیو به سرور سینووا منتقل شد"}
+    public_base = os.getenv("SINOVA_PUBLIC_BASE_URL", "https://api.pingooshop.ir").rstrip("/")
+    return {"ok": True, "stream_url": f"{public_base}/media/{filename}", "message": "ویدیو به سرور سینووا منتقل شد"}
 
 @app.get("/media/{filename}")
 def stream_imported_media(filename: str):
@@ -156,7 +163,7 @@ def stream_imported_media(filename: str):
     path = MEDIA_DIR / filename
     if not path.is_file():
         raise HTTPException(404, "فایل پیدا نشد")
-    return FileResponse(path, media_type="video/mp4", filename=filename, content_disposition_type="inline")
+    return FileResponse(path, media_type={"mkv":"video/x-matroska","webm":"video/webm","mov":"video/quicktime"}.get(path.suffix[1:], "video/mp4"), filename=filename, content_disposition_type="inline")
 
 @app.get("/health")
 def health():
