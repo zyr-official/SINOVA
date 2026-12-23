@@ -1,10 +1,13 @@
-import os, sqlite3, secrets, hashlib, hmac, json, base64, time, uuid
+import os, sqlite3, secrets, hashlib, hmac, json, base64, time, uuid, re
 from pathlib import Path
 from contextlib import contextmanager
 from typing import Optional
 from fastapi import FastAPI, HTTPException, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse
+from telethon import TelegramClient
+from telethon.sessions import StringSession
+from telethon.tl.types import PeerChannel
 from pydantic import BaseModel, Field
 import boto3
 from botocore.config import Config
@@ -89,6 +92,71 @@ class EpisodeIn(BaseModel):
     episode: int = Field(ge=1)
     name: str
     stream_url: str = ""
+
+
+TELEGRAM_API_ID = os.getenv("TELEGRAM_API_ID", "")
+TELEGRAM_API_HASH = os.getenv("TELEGRAM_API_HASH", "")
+TELEGRAM_SESSION = os.getenv("TELEGRAM_SESSION", "")
+MEDIA_DIR = Path(os.getenv("SINOVA_MEDIA_DIR", "/data/media"))
+MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+
+def parse_telegram_post(url: str):
+    value = url.strip()
+    match = re.fullmatch(r"https?://(?:www\\.)?t\\.me/(?:s/)?([A-Za-z0-9_]+)/([0-9]+)/?", value)
+    if match:
+        return match.group(1), int(match.group(2))
+    match = re.fullmatch(r"https?://(?:www\\.)?t\\.me/c/([0-9]+)/([0-9]+)/?", value)
+    if match:
+        return int(match.group(1)), int(match.group(2))
+    raise HTTPException(422, "لینک پست تلگرام معتبر نیست")
+
+async def download_telegram_post(url: str):
+    if not (TELEGRAM_API_ID and TELEGRAM_API_HASH and TELEGRAM_SESSION):
+        raise HTTPException(503, "اتصال تلگرام هنوز روی سرور تنظیم نشده است")
+    try:
+        api_id = int(TELEGRAM_API_ID)
+    except ValueError:
+        raise HTTPException(500, "TELEGRAM_API_ID باید عددی باشد")
+    peer, message_id = parse_telegram_post(url)
+    client = TelegramClient(StringSession(TELEGRAM_SESSION), api_id, TELEGRAM_API_HASH)
+    try:
+        await client.connect()
+        if not await client.is_user_authorized():
+            raise HTTPException(503, "نشست تلگرام معتبر نیست؛ باید یک‌بار وارد حساب تلگرام شوی")
+        entity = await client.get_entity(PeerChannel(peer) if isinstance(peer, int) else peer)
+        message = await client.get_messages(entity, ids=message_id)
+        if not message or not message.media:
+            raise HTTPException(404, "در این پست فایل ویدیویی پیدا نشد")
+        filename = f"{uuid.uuid4().hex}.mp4"
+        target = MEDIA_DIR / filename
+        saved = await client.download_media(message, file=str(target))
+        if not saved or not target.exists() or target.stat().st_size == 0:
+            target.unlink(missing_ok=True)
+            raise HTTPException(422, "دریافت ویدیو از این پست ممکن نشد")
+        return filename
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"دریافت از تلگرام ناموفق بود: {str(exc)[:220]}")
+    finally:
+        await client.disconnect()
+
+@app.post("/api/admin/telegram/import")
+async def import_telegram_video(payload: dict, _=Depends(require_admin)):
+    url = str(payload.get("url", "")).strip()
+    if not url:
+        raise HTTPException(422, "لینک پست تلگرام را وارد کن")
+    filename = await download_telegram_post(url)
+    return {"ok": True, "stream_url": f"/media/{filename}", "message": "ویدیو به سرور سینووا منتقل شد"}
+
+@app.get("/media/{filename}")
+def stream_imported_media(filename: str):
+    if not re.fullmatch(r"[a-f0-9]{32}\\.mp4", filename):
+        raise HTTPException(404, "فایل پیدا نشد")
+    path = MEDIA_DIR / filename
+    if not path.is_file():
+        raise HTTPException(404, "فایل پیدا نشد")
+    return FileResponse(path, media_type="video/mp4", filename=filename, content_disposition_type="inline")
 
 @app.get("/health")
 def health():
