@@ -1,0 +1,27 @@
+services:
+  api:
+    build: ./server
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - sinova_data:/data
+    expose:
+      - "8000"
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - SINOVA_DOMAIN=${SINOVA_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+volumes:
+  sinova_data:
+  caddy_data:
+  caddy_config:
