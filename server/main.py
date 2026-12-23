@@ -1,11 +1,11 @@
-import os, sqlite3, secrets, hashlib, hmac, json, base64, time
+import os, sqlite3, secrets, hashlib, hmac, json, base64, time, uuid
 from pathlib import Path
 from contextlib import contextmanager
 from typing import Optional
 from fastapi import FastAPI, HTTPException, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field\nimport boto3\nfrom botocore.config import Config
 
 DB_PATH = os.getenv("SINOVA_DB", "/data/sinova.db")
 ADMIN_USER = os.getenv("SINOVA_ADMIN_USER", "admin")
@@ -168,6 +168,38 @@ def add_episode(title_id: int, data: EpisodeIn, _=Depends(require_admin)):
               (title_id,data.season,data.episode,data.name,data.stream_url))
             return {"id":cur.lastrowid}
         except sqlite3.IntegrityError: raise HTTPException(409,"این قسمت قبلاً ثبت شده است")
+
+
+@app.post("/api/admin/uploads/presign")
+def create_upload_url(payload: dict, _=Depends(require_admin)):
+    account = os.getenv("R2_ACCOUNT_ID", "")
+    access = os.getenv("R2_ACCESS_KEY_ID", "")
+    secret = os.getenv("R2_SECRET_ACCESS_KEY", "")
+    bucket = os.getenv("R2_BUCKET", "")
+    public_base = os.getenv("R2_PUBLIC_BASE_URL", "").rstrip("/")
+    if not all((account, access, secret, bucket, public_base)):
+        raise HTTPException(503, "فضای ذخیره‌سازی R2 هنوز در تنظیمات سرور فعال نشده است")
+    filename = str(payload.get("filename", "video.mp4"))
+    content_type = str(payload.get("content_type", ""))
+    allowed = {"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov", "text/vtt": ".vtt"}
+    if content_type not in allowed:
+        raise HTTPException(415, "فرمت مجاز: MP4، WebM، MOV یا زیرنویس VTT")
+    if content_type == "text/vtt" and not filename.lower().endswith(".vtt"):
+        raise HTTPException(415, "فایل زیرنویس باید VTT باشد")
+    if content_type != "text/vtt" and not filename.lower().endswith(tuple(allowed[content_type].split())):
+        raise HTTPException(415, "پسوند فایل با نوع آن سازگار نیست")
+    folder = "subtitles" if content_type == "text/vtt" else "videos"
+    key = f"{folder}/{uuid.uuid4().hex}{allowed[content_type]}"
+    client = boto3.client("s3", endpoint_url=f"https://{account}.r2.cloudflarestorage.com",
+        aws_access_key_id=access, aws_secret_access_key=secret, region_name="auto",
+        config=Config(signature_version="s3v4"))
+    try:
+        upload_url = client.generate_presigned_url("put_object", Params={
+            "Bucket": bucket, "Key": key, "ContentType": content_type
+        }, ExpiresIn=900)
+    except Exception:
+        raise HTTPException(502, "ساخت لینک آپلود ناموفق بود؛ تنظیمات R2 را بررسی کن")
+    return {"upload_url": upload_url, "public_url": f"{public_base}/{key}", "key": key, "expires_in": 900}
 
 @app.get("/admin", response_class=HTMLResponse)
 def admin_page():
