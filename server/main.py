@@ -158,7 +158,7 @@ async def import_telegram_video(payload: dict, _=Depends(require_admin)):
 
 @app.get("/media/{filename}")
 def stream_imported_media(filename: str):
-    if not re.fullmatch(r"[a-f0-9]{32}\.mp4", filename):
+    if not re.fullmatch(r"[a-f0-9]{32}\.(?:mp4|mkv|webm|mov)", filename):
         raise HTTPException(404, "فایل پیدا نشد")
     path = MEDIA_DIR / filename
     if not path.is_file():
