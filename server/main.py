@@ -5,7 +5,9 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field\nimport boto3\nfrom botocore.config import Config
+from pydantic import BaseModel, Field
+import boto3
+from botocore.config import Config
 
 DB_PATH = os.getenv("SINOVA_DB", "/data/sinova.db")
 ADMIN_USER = os.getenv("SINOVA_ADMIN_USER", "admin")
