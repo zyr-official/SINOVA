@@ -23,6 +23,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,10 +112,13 @@ private fun SinovaApp() {
     var favorites by remember { mutableStateOf(setOf<Int>()) }
     var playing by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    suspend fun refresh() {
-        loading = true; error = null
-        try { films = loadCatalog() } catch (e: Exception) { error = e.message ?: "خطا در ارتباط با سرور" }
-        loading = false
+    val scope = rememberCoroutineScope()
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try { films = loadCatalog() } catch (e: Exception) { error = e.message ?: "خطا در ارتباط با سرور" }
+            loading = false
+        }
     }
     LaunchedEffect(Unit) { refresh() }
 
@@ -127,12 +132,7 @@ private fun SinovaApp() {
                         { favorites = if (item.id in favorites) favorites - item.id else favorites + item.id },
                         { selected = null },
                         { url, label -> playing = url to label },
-                        { id ->
-                            loading = true
-                            try { selected = loadDetail(id); error = null }
-                            catch (e: Exception) { error = e.message ?: "خطا در دریافت قسمت" }
-                            loading = false
-                        })
+                        )
                 }
                 else -> Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f)) {
@@ -282,7 +282,7 @@ private fun SavedScreen(films: List<Film>, onFilm: (Film) -> Unit) {
 @Composable
 private fun DetailScreen(
     film: Film, saved: Boolean, onSave: () -> Unit, onBack: () -> Unit,
-    onPlay: (String, String) -> Unit, onEpisode: (Int) -> Unit
+    onPlay: (String, String) -> Unit
 ) {
     var detail by remember(film.id) { mutableStateOf(film) }
     LaunchedEffect(film.id) { try { detail = loadDetail(film.id) } catch (_: Exception) { } }
