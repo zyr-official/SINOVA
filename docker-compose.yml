@@ -15,6 +15,7 @@ services:
       - "443:443"
     environment:
       - SINOVA_DOMAIN=${SINOVA_DOMAIN}
+      - ACME_EMAIL=${ACME_EMAIL}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
