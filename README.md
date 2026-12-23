@@ -8,6 +8,7 @@ Custom Android movie & series app with a VPS-hosted catalogue API and a private 
 - Backend: FastAPI + SQLite API in `server/`.
 - Admin: private web dashboard at `/admin`.
 - Deployment: Docker Compose + Caddy (automatic HTTPS).
+- Planned API/admin address: `https://api.pingooshop.ir`.
 - Video playback: Android Media3/ExoPlayer is the intended playback engine. HLS support is documented by Android: https://developer.android.com/media/media3/exoplayer/hls
 
 The catalogue is initially empty. Only publish media for which you have the required distribution and streaming rights. TMDB-style metadata or posters do not grant video streaming rights.
@@ -16,24 +17,25 @@ The catalogue is initially empty. Only publish media for which you have the requ
 
 Requirements: Ubuntu 22.04/24.04, Docker Engine + Compose plugin, a domain/subdomain whose DNS A record points to the VPS IPv4 address, and ports 80/443 open.
 
-1. Clone the repository on the VPS:
+1. In Cloudflare DNS, create an `A` record: `api` → your SINOVA VPS IPv4 address. For the initial certificate setup, set it to DNS only (not proxied) until Caddy has obtained the HTTPS certificate.
+2. Clone the repository on the VPS:
    ```bash
    git clone https://github.com/zyr-official/SINOVA.git
    cd SINOVA
    ```
-2. Create secrets and environment configuration:
+3. Create secrets and environment configuration:
    ```bash
    cp .env.example .env
    openssl rand -hex 32
    ```
-   Put the generated value in `SINOVA_TOKEN_SECRET`. Set a unique admin password of at least 14 characters in `SINOVA_ADMIN_PASSWORD`. Set `SINOVA_DOMAIN` to your API/admin subdomain and `ACME_EMAIL` to your email. Never commit `.env`.
-3. Start the services:
+   Put the generated value in `SINOVA_TOKEN_SECRET`. Set a unique admin password of at least 14 characters in `SINOVA_ADMIN_PASSWORD`. Keep `SINOVA_DOMAIN=api.pingooshop.ir` and set `ACME_EMAIL` to your email. Never commit `.env`.
+4. Start the services:
    ```bash
    docker compose up -d --build
    docker compose logs -f
    ```
-4. Check health: `https://YOUR_DOMAIN/health`
-5. Open the private admin dashboard: `https://YOUR_DOMAIN/admin`
+5. Check health: `https://api.pingooshop.ir/health`
+6. Open the private admin dashboard: `https://api.pingooshop.ir/admin`
 
 The API container stores SQLite at `/data/sinova.db` in a persistent Docker volume. Back up this volume regularly. Do not store large movie files on a small VPS; use licensed object storage/CDN delivery for video and use the VPS for metadata and administration.
 
