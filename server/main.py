@@ -160,6 +160,19 @@ def delete_title(title_id: int, _=Depends(require_admin)):
         if not cur.rowcount: raise HTTPException(404,"عنوان پیدا نشد")
         return {"ok":True}
 
+@app.get("/api/admin/titles/{title_id}")
+def admin_title_detail(title_id: int, _=Depends(require_admin)):
+    with db() as c:
+        row = c.execute("SELECT * FROM titles WHERE id=?", (title_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "عنوان پیدا نشد")
+        result = title_dict(row)
+        result["episodes"] = [dict(e) for e in c.execute(
+            "SELECT id,season,episode,name,stream_url FROM episodes WHERE title_id=? ORDER BY season,episode",
+            (title_id,)
+        ).fetchall()]
+        return result
+
 @app.post("/api/admin/titles/{title_id}/episodes")
 def add_episode(title_id: int, data: EpisodeIn, _=Depends(require_admin)):
     with db() as c:
@@ -170,6 +183,26 @@ def add_episode(title_id: int, data: EpisodeIn, _=Depends(require_admin)):
               (title_id,data.season,data.episode,data.name,data.stream_url))
             return {"id":cur.lastrowid}
         except sqlite3.IntegrityError: raise HTTPException(409,"این قسمت قبلاً ثبت شده است")
+@app.put("/api/admin/episodes/{episode_id}")
+def update_episode(episode_id: int, data: EpisodeIn, _=Depends(require_admin)):
+    with db() as c:
+        try:
+            cur = c.execute("UPDATE episodes SET season=?,episode=?,name=?,stream_url=? WHERE id=?",
+                (data.season,data.episode,data.name,data.stream_url,episode_id))
+            if not cur.rowcount:
+                raise HTTPException(404, "قسمت پیدا نشد")
+            return {"ok": True}
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "این شماره فصل و قسمت قبلاً ثبت شده است")
+
+@app.delete("/api/admin/episodes/{episode_id}")
+def delete_episode(episode_id: int, _=Depends(require_admin)):
+    with db() as c:
+        cur = c.execute("DELETE FROM episodes WHERE id=?", (episode_id,))
+        if not cur.rowcount:
+            raise HTTPException(404, "قسمت پیدا نشد")
+        return {"ok": True}
+
 
 
 @app.post("/api/admin/uploads/presign")
