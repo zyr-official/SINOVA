@@ -1,0 +1,168 @@
+import os, sqlite3, secrets, hashlib, hmac, json, base64, time
+from pathlib import Path
+from typing import Optional
+from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
+
+DB_PATH = os.getenv("SINOVA_DB", "/data/sinova.db")
+ADMIN_USER = os.getenv("SINOVA_ADMIN_USER", "admin")
+ADMIN_PASSWORD = os.getenv("SINOVA_ADMIN_PASSWORD", "")
+TOKEN_SECRET = os.getenv("SINOVA_TOKEN_SECRET", "")
+if not ADMIN_PASSWORD or len(ADMIN_PASSWORD) < 14:
+    raise RuntimeError("Set SINOVA_ADMIN_PASSWORD to a strong password of at least 14 characters")
+if len(TOKEN_SECRET) < 32:
+    raise RuntimeError("Set SINOVA_TOKEN_SECRET to a random secret of at least 32 characters")
+
+app = FastAPI(title="SINOVA API", version="1.0.0")
+app.add_middleware(CORSMiddleware, allow_origins=os.getenv("SINOVA_CORS_ORIGINS", "*").split(","), allow_methods=["GET","POST","PUT","DELETE"], allow_headers=["Authorization","Content-Type"])
+
+def db():
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    with db() as c:
+        c.execute("""CREATE TABLE IF NOT EXISTS titles(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT UNIQUE NOT NULL, title TEXT NOT NULL,
+          type TEXT NOT NULL CHECK(type IN ('movie','series')), synopsis TEXT NOT NULL DEFAULT '',
+          year INTEGER, genre TEXT NOT NULL DEFAULT '', poster_url TEXT NOT NULL DEFAULT '',
+          stream_url TEXT NOT NULL DEFAULT '', published INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS episodes(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, title_id INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+          season INTEGER NOT NULL, episode INTEGER NOT NULL, name TEXT NOT NULL,
+          stream_url TEXT NOT NULL DEFAULT '', UNIQUE(title_id,season,episode))""")
+        c.execute("PRAGMA foreign_keys=ON")
+
+init_db()
+
+def b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+def token_for(username: str) -> str:
+    payload = b64(json.dumps({"sub":username,"exp":int(time.time())+43200}).encode())
+    sig = b64(hmac.new(TOKEN_SECRET.encode(), payload.encode(), hashlib.sha256).digest())
+    return payload+"."+sig
+
+def require_admin(authorization: Optional[str] = Header(default=None)):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "ورود مدیر لازم است")
+    try:
+        payload, sig = authorization[7:].split(".",1)
+        expected = b64(hmac.new(TOKEN_SECRET.encode(), payload.encode(), hashlib.sha256).digest())
+        data = json.loads(base64.urlsafe_b64decode(payload+"="*((4-len(payload)%4)%4)))
+        if not hmac.compare_digest(sig, expected) or data["exp"] < time.time() or data["sub"] != ADMIN_USER:
+            raise ValueError()
+    except Exception:
+        raise HTTPException(401, "نشست نامعتبر یا منقضی شده است")
+    return data["sub"]
+
+class Login(BaseModel):
+    username: str
+    password: str
+
+class TitleIn(BaseModel):
+    slug: str = Field(min_length=2, max_length=100, pattern=r"^[a-z0-9-]+$")
+    title: str = Field(min_length=1, max_length=180)
+    type: str
+    synopsis: str = ""
+    year: Optional[int] = None
+    genre: str = ""
+    poster_url: str = ""
+    stream_url: str = ""
+    published: bool = False
+
+class EpisodeIn(BaseModel):
+    season: int = Field(ge=1)
+    episode: int = Field(ge=1)
+    name: str
+    stream_url: str = ""
+
+@app.get("/health")
+def health():
+    return {"ok": True, "service":"sinova-api"}
+
+@app.post("/api/admin/login")
+def login(data: Login):
+    if not hmac.compare_digest(data.username, ADMIN_USER) or not hmac.compare_digest(data.password, ADMIN_PASSWORD):
+        raise HTTPException(401, "نام کاربری یا رمز عبور اشتباه است")
+    return {"access_token": token_for(data.username), "token_type":"bearer", "expires_in":43200}
+
+def title_dict(row):
+    d = dict(row)
+    d["published"] = bool(d["published"])
+    return d
+
+@app.get("/api/titles")
+def titles(q: str = "", genre: str = "", kind: str = ""):
+    sql = "SELECT * FROM titles WHERE published=1"
+    args=[]
+    if q:
+        sql += " AND (title LIKE ? OR synopsis LIKE ? OR genre LIKE ?)"
+        args += [f"%{q}%"]*3
+    if genre:
+        sql += " AND genre=?"; args.append(genre)
+    if kind:
+        sql += " AND type=?"; args.append(kind)
+    sql += " ORDER BY created_at DESC"
+    with db() as c:
+        return [title_dict(r) for r in c.execute(sql,args).fetchall()]
+
+@app.get("/api/titles/{title_id}")
+def title_detail(title_id: int):
+    with db() as c:
+        row=c.execute("SELECT * FROM titles WHERE id=? AND published=1",(title_id,)).fetchone()
+        if not row: raise HTTPException(404,"عنوان پیدا نشد")
+        result=title_dict(row)
+        result["episodes"]=[dict(e) for e in c.execute("SELECT id,season,episode,name FROM episodes WHERE title_id=? ORDER BY season,episode",(title_id,)).fetchall()]
+        return result
+
+@app.get("/api/admin/titles")
+def admin_titles(_=Depends(require_admin)):
+    with db() as c: return [title_dict(r) for r in c.execute("SELECT * FROM titles ORDER BY id DESC").fetchall()]
+
+@app.post("/api/admin/titles")
+def create_title(data: TitleIn, _=Depends(require_admin)):
+    if data.type not in ("movie","series"): raise HTTPException(422,"type must be movie or series")
+    with db() as c:
+        try:
+            cur=c.execute("INSERT INTO titles(slug,title,type,synopsis,year,genre,poster_url,stream_url,published) VALUES(?,?,?,?,?,?,?,?,?)",
+              (data.slug,data.title,data.type,data.synopsis,data.year,data.genre,data.poster_url,data.stream_url,int(data.published)))
+            return {"id":cur.lastrowid}
+        except sqlite3.IntegrityError: raise HTTPException(409,"این شناسه قبلاً ثبت شده است")
+
+@app.put("/api/admin/titles/{title_id}")
+def update_title(title_id: int, data: TitleIn, _=Depends(require_admin)):
+    if data.type not in ("movie","series"): raise HTTPException(422,"type must be movie or series")
+    with db() as c:
+        cur=c.execute("UPDATE titles SET slug=?,title=?,type=?,synopsis=?,year=?,genre=?,poster_url=?,stream_url=?,published=? WHERE id=?",
+          (data.slug,data.title,data.type,data.synopsis,data.year,data.genre,data.poster_url,data.stream_url,int(data.published),title_id))
+        if not cur.rowcount: raise HTTPException(404,"عنوان پیدا نشد")
+        return {"ok":True}
+
+@app.delete("/api/admin/titles/{title_id}")
+def delete_title(title_id: int, _=Depends(require_admin)):
+    with db() as c:
+        c.execute("PRAGMA foreign_keys=ON")
+        cur=c.execute("DELETE FROM titles WHERE id=?",(title_id,))
+        if not cur.rowcount: raise HTTPException(404,"عنوان پیدا نشد")
+        return {"ok":True}
+
+@app.post("/api/admin/titles/{title_id}/episodes")
+def add_episode(title_id: int, data: EpisodeIn, _=Depends(require_admin)):
+    with db() as c:
+        if not c.execute("SELECT id FROM titles WHERE id=? AND type='series'",(title_id,)).fetchone():
+            raise HTTPException(404,"سریال پیدا نشد")
+        try:
+            cur=c.execute("INSERT INTO episodes(title_id,season,episode,name,stream_url) VALUES(?,?,?,?,?)",
+              (title_id,data.season,data.episode,data.name,data.stream_url))
+            return {"id":cur.lastrowid}
+        except sqlite3.IntegrityError: raise HTTPException(409,"این قسمت قبلاً ثبت شده است")
+
+@app.get("/admin", response_class=HTMLResponse)
+def admin_page():
+    return Path(__file__).with_name("admin.html").read_text(encoding="utf-8")
