@@ -63,3 +63,18 @@ Admin endpoints require `Authorization: Bearer <token>`. Use HTTPS in production
 ## Android build
 
 Open this repository in Android Studio and run the `app` configuration, or use the GitHub Actions workflow to build a debug APK. The APK is not considered release-ready until the workflow passes and it is tested on real devices.
+
+
+## Video storage with Cloudflare R2
+
+The admin panel can upload MP4/WebM/MOV files directly from the browser to Cloudflare R2 using short-lived presigned PUT URLs. Video bytes do not pass through the VPS. Configure these variables in the VPS `.env` file:
+
+- `R2_ACCOUNT_ID`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+- `R2_BUCKET`
+- `R2_PUBLIC_BASE_URL` (the public custom-domain base URL for the bucket, without a trailing slash)
+
+Create an R2 bucket, create an S3 API token scoped to that bucket with Object Read & Write, and connect a public custom domain to the bucket (for example, `media.example.com`). Configure the bucket CORS policy to allow browser PUT uploads from `https://api.pingooshop.ir`, allow the `PUT` method and the `Content-Type` header, and expose the `ETag` response header. Do not put R2 secrets in the Android app or GitHub.
+
+After setting the environment variables, rebuild the API container. The panel currently uploads individual files up to 5 GB; it does not transcode files into HLS. MP4 is suitable for initial testing; for adaptive HLS, prepare licensed HLS renditions with a video processing service and store the resulting playlist/segments in a streaming-compatible origin. Only upload content for which you hold distribution and streaming rights.
