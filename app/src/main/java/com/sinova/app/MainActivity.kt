@@ -66,12 +66,14 @@ private fun SinovaApp() {
                 }) { detail = null }
             } else {
                 Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f)) {
                     when (tab) {
                         0 -> HomeScreen(genre, { genre = it }, query, { query = it }, favorites,
                             { title -> favorites = if (title in favorites) favorites - title else favorites + title },
                             { detail = it })
                         1 -> SearchScreen(query, { query = it }, { detail = it })
                         else -> SavedScreen(favorites) { title -> detail = films.firstOrNull { it.title == title } }
+                    }
                     }
                     NavigationBar(containerColor = Color(0xFF0D1221)) {
                         NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Rounded.Home, null) }, label = { Text("خانه") })
@@ -91,7 +93,7 @@ private fun HomeScreen(
 ) {
     val genres = listOf("همه", "اکشن", "درام", "علمی‌تخیلی", "ماجراجویی")
     val shown = films.filter { (genre == "همه" || it.genre == genre) && it.title.contains(query, true) }
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(22.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("SINOVA", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
@@ -158,7 +160,7 @@ private fun FilmCard(film: Film, saved: Boolean, onSave: () -> Unit, onClick: ()
 
 @Composable
 private fun SearchScreen(query: String, onQuery: (String) -> Unit, onFilm: (Film) -> Unit) {
-    Column(Modifier.weight(1f).padding(20.dp)) {
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("جستجو", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(query, onQuery, Modifier.fillMaxWidth(), placeholder = { Text("نام فیلم یا سریال…") }, singleLine = true)
@@ -172,7 +174,7 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onFilm: (Film
 
 @Composable
 private fun SavedScreen(favorites: Set<String>, onFilm: (String) -> Unit) {
-    Column(Modifier.weight(1f).padding(20.dp)) {
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("علاقه‌مندی‌ها", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
         val saved = films.filter { it.title in favorites }
